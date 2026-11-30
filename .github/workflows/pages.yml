@@ -1,0 +1,48 @@
+# Rafraîchit la prévision Open-Meteo quatre fois par jour, reconstruit la page et la publie sur GitHub Pages.
+# Les tests du module soaring.js doivent passer avant la mise en ligne.
+# Réglage requis une fois : Settings → Pages → Build and deployment → Source : « GitHub Actions ».
+name: Prévisions et publication
+
+on:
+  schedule:
+    - cron: '20 4,10,16,21 * * *' # heures UTC
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm test
+      - name: Télécharger la prévision (Open-Meteo)
+        run: node scripts/refresh.mjs
+      - name: Construire la page
+        run: python3 scripts/build_page.py
+      - name: Ne publier que le nécessaire
+        run: |
+          mkdir _site
+          cp site/index.html site/osm.jpg _site/
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5

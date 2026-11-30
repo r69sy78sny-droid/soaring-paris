@@ -1,0 +1,5 @@
+# Générés par le workflow (ou en local) : ne pas versionner
+data/forecast.json
+site/index.html
+.claude/
+node_modules/

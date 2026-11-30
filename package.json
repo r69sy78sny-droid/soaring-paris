@@ -1,0 +1,11 @@
+{
+  "name": "soaring-paris",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sites de vol de pente à moins de 1h40 de Paris, avec prévision 7 jours",
+  "scripts": {
+    "test": "node --test tests/",
+    "refresh": "node scripts/refresh.mjs",
+    "build": "python3 scripts/build_page.py"
+  }
+}

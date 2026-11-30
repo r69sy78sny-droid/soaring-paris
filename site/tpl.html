@@ -1,0 +1,389 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Soaring autour de Paris</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/*LEAFLET_CSS*/
+</style>
+<style>
+/* Layout : bandeau de prévisions (carte thermique site × jour) puis carte sticky à gauche et fiches à droite ; empilé sur téléphone. */
+:root{
+  --bg:#f4f5f2; --panel:#ffffff; --fg:#1b2420; --muted:#5b6862; --line:#d9ddd6;
+  --soaring:#1f8a5b; --tech:#b8650c; --go:#1a68c4; --go-soft:rgba(26,104,196,.14);
+  --pin-ink:#ffffff; --pin-edge:#ffffff; --accent:#1f6f8b; --chip-bg:#eceee9; --shadow:0 1px 2px rgba(20,30,25,.12),0 6px 18px rgba(20,30,25,.08);
+  --map-filter:none; --warn:#9a6a00;
+  --font-ui:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-head:'Space Grotesk','Inter',system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12171a; --panel:#1b2226; --fg:#e8eeea; --muted:#9aa8a1; --line:#2f3a3f;
+  --soaring:#47c08a; --tech:#f0a247; --go:#6aaef7; --go-soft:rgba(106,174,247,.18);
+  --pin-ink:#0e1411; --pin-edge:#12171a; --accent:#6cc3de; --chip-bg:#242d32; --shadow:0 1px 2px rgba(0,0,0,.5),0 6px 18px rgba(0,0,0,.35);
+  --map-filter:invert(.92) hue-rotate(180deg) brightness(.9) contrast(.92); --warn:#e5b64a; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12171a; --panel:#1b2226; --fg:#e8eeea; --muted:#9aa8a1; --line:#2f3a3f;
+  --soaring:#47c08a; --tech:#f0a247; --go:#6aaef7; --go-soft:rgba(106,174,247,.18);
+  --pin-ink:#0e1411; --pin-edge:#12171a; --accent:#6cc3de; --chip-bg:#242d32; --shadow:0 1px 2px rgba(0,0,0,.5),0 6px 18px rgba(0,0,0,.35);
+  --map-filter:invert(.92) hue-rotate(180deg) brightness(.9) contrast(.92); --warn:#e5b64a; color-scheme:dark}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 var(--font-ui);
+  padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1{font:700 clamp(26px,4.2vw,40px)/1.05 var(--font-head);margin:0;letter-spacing:-.02em;text-wrap:balance}
+h2.sec{font:600 19px/1.2 var(--font-head);margin:0}
+.sub{margin:6px 0 0;color:var(--muted);max-width:68ch}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.stat b{display:block;font:700 26px/1.1 var(--font-head);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.stat span{display:block;color:var(--muted);font-size:13px;margin-top:6px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0;box-shadow:var(--shadow)}
+.panel .meta{color:var(--muted);font-size:13px}
+.panel .stale{color:var(--warn);font-weight:500}
+.sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px 18px}
+.sliders label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.sliders label b{color:var(--fg);font-variant-numeric:tabular-nums}
+.sliders input[type=range]{width:100%;accent-color:var(--go)}
+.sliders select{font:inherit;font-size:13px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--chip-bg);color:var(--fg)}
+.slots{display:flex;flex-direction:column;gap:6px;font-size:14px}
+.slots .row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+.slots .row b{font-weight:600}
+.tag{font:600 11px/1 var(--font-ui);letter-spacing:.04em;text-transform:uppercase;padding:3px 6px;border-radius:4px;border:1px solid var(--line);color:var(--muted)}
+.tag.fiable{color:var(--soaring);border-color:var(--soaring)} .tag.moyen{color:var(--warn);border-color:var(--warn)}
+.none{padding:12px 14px;border-radius:8px;background:var(--chip-bg);font-size:14px}
+.none b{font-weight:600}
+.heat{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table.hm{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;font-size:12.5px}
+.hm th,.hm td{padding:6px 7px;border-bottom:1px solid var(--line);text-align:center;vertical-align:middle;background:var(--panel)}
+.hm tr:last-child td,.hm tr:last-child th{border-bottom:0}
+.hm thead th{font-weight:600;position:sticky;top:0}
+.hm thead th small{display:block;font-weight:500;color:var(--muted);font-size:10.5px;letter-spacing:.03em;text-transform:uppercase;margin-top:2px}
+.hm thead th.past{opacity:.4}
+.hm th.site{position:sticky;left:0;text-align:left;min-width:150px;max-width:190px;font-weight:600;border-right:1px solid var(--line);z-index:1;font-size:13px}
+.hm th.site small{display:block;color:var(--muted);font-weight:400;font-size:11px}
+.hm td.cell{cursor:pointer;min-width:88px;height:54px;padding:3px}
+.hm td.cell:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.hm .c{display:flex;flex-direction:column;gap:1px;align-items:center;justify-content:center;border-radius:6px;padding:5px 3px;height:100%;min-height:44px}
+.hm .c b{font:700 14px/1.1 var(--font-head);font-variant-numeric:tabular-nums}
+.hm .c span{font-size:10.5px;color:var(--muted);line-height:1.15;font-variant-numeric:tabular-nums}
+.hm .go .c{background:var(--go);color:#fff} .hm .go .c span{color:rgba(255,255,255,.88)}
+:root[data-theme="dark"] .hm .go .c{color:#0b1520} :root[data-theme="dark"] .hm .go .c span{color:rgba(11,21,32,.8)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .hm .go .c{color:#0b1520} :root:not([data-theme="light"]) .hm .go .c span{color:rgba(11,21,32,.8)}}
+.hm .maybe .c{background:repeating-linear-gradient(135deg,var(--go-soft) 0 6px,transparent 6px 12px);border:1px dashed var(--go)}
+.hm .no .c{background:transparent}
+.hm td.sel .c{outline:2px solid var(--fg);outline-offset:1px}
+.detail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.detail h3{margin:0;font:600 16px/1.2 var(--font-head)}
+.detail .hint{color:var(--muted);font-size:13px}
+.hours{display:grid;grid-template-columns:repeat(12,minmax(46px,1fr));gap:4px;overflow-x:auto}
+.hr{border-radius:6px;padding:6px 3px;text-align:center;font-size:11px;line-height:1.25;border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.hr b{display:block;font:700 13px/1.1 var(--font-head)}
+.hr svg{display:block;margin:3px auto;width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hr.go{background:var(--go);color:#fff;border-color:var(--go)}
+:root[data-theme="dark"] .hr.go{color:#0b1520}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .hr.go{color:#0b1520}}
+.hr.maybe{background:repeating-linear-gradient(135deg,var(--go-soft) 0 6px,transparent 6px 12px);border-style:dashed;border-color:var(--go)}
+.hr.no{color:var(--muted)} .hr.night{opacity:.35}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--chip-bg);color:var(--fg);font:500 13px/1 var(--font-ui);cursor:pointer}
+.chip i{width:11px;height:11px;border-radius:50%;background:var(--c);display:inline-block}
+.chip[aria-pressed="false"]{opacity:.45}
+.chip:focus-visible,.card:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chip small{color:var(--muted);font-variant-numeric:tabular-nums}
+.btn{font:500 13px var(--font-ui);padding:6px 10px;border-radius:6px;border:1px solid var(--line);background:var(--chip-bg);color:var(--fg);cursor:pointer}
+.main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
+.mapbox{position:sticky;top:12px;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:var(--shadow);background:var(--panel)}
+#map{height:min(78vh,820px);min-height:420px;background:#cfd8d3}
+.leaflet-container{font-family:var(--font-ui)}
+.leaflet-image-layer{filter:var(--map-filter)}
+.leaflet-container .leaflet-control-attribution{background:color-mix(in srgb,var(--panel) 85%,transparent);color:var(--muted);font-size:10px}
+.leaflet-control-attribution a{color:var(--accent)}
+.leaflet-bar a{background:var(--panel);color:var(--fg);border-color:var(--line)}
+.leaflet-bar a:hover{background:var(--chip-bg);color:var(--fg)}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--fg)}
+.leaflet-tooltip{background:var(--panel);color:var(--fg);border-color:var(--line);font-weight:600}
+.leaflet-tooltip-top:before{border-top-color:var(--line)}
+.pinwrap{background:none;border:none}
+.pin{display:inline-block;min-width:46px;text-align:center;padding:3px 8px;border-radius:999px;font:600 12px/1.25 var(--font-ui);font-variant-numeric:tabular-nums;
+  background:var(--c);color:var(--pin-ink);border:2px solid var(--pin-edge);box-shadow:0 1px 4px rgba(0,0,0,.4);white-space:nowrap}
+.pin.far{border-style:dashed}
+.pin.fly{box-shadow:0 0 0 3px var(--go),0 1px 4px rgba(0,0,0,.4)}
+.pin.sel{outline:3px solid var(--fg);outline-offset:1px}
+.paris{background:var(--fg);color:var(--bg);font:700 11px/1 var(--font-head);padding:5px 8px;border-radius:4px;letter-spacing:.06em;text-transform:uppercase;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.legend-note{padding:9px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap}
+.legend-note span{display:inline-flex;align-items:center;gap:6px}
+.legend-note .p1,.legend-note .p2,.legend-note .p3{display:inline-block;width:22px;height:12px;border-radius:99px;background:var(--muted);border:2px solid var(--panel)}
+.legend-note .p2{border-style:dashed} .legend-note .p3{box-shadow:0 0 0 2px var(--go)}
+.list{display:flex;flex-direction:column;gap:12px;min-width:0}
+.list h2{font:600 17px/1.2 var(--font-head);margin:8px 0 0}
+.list h2 small{font:400 13px var(--font-ui);color:var(--muted);margin-left:6px}
+.card{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:10px;padding:13px 15px;display:flex;flex-direction:column;gap:9px;cursor:pointer;min-width:0}
+.card.on{box-shadow:0 0 0 2px var(--c),var(--shadow)}
+.card header{display:flex;gap:10px;justify-content:space-between;align-items:flex-start}
+.card h3{font:600 17px/1.2 var(--font-head);margin:0;overflow-wrap:anywhere}
+.card .where{color:var(--muted);font-size:13px}
+.time{flex:none;text-align:right;font:700 17px/1 var(--font-head);font-variant-numeric:tabular-nums}
+.time small{display:block;font:400 12px var(--font-ui);color:var(--muted);margin-top:3px}
+.badge{display:inline-block;align-self:flex-start;font:600 11px/1 var(--font-ui);letter-spacing:.05em;text-transform:uppercase;color:var(--c);border:1px solid var(--c);border-radius:4px;padding:4px 6px}
+.week{font-size:13px;padding:7px 9px;border-radius:6px;background:var(--chip-bg)}
+.week.ok{background:var(--go-soft);border:1px solid var(--go)}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px;margin:0;font-size:13.5px}
+dt{color:var(--muted)} dd{margin:0;overflow-wrap:anywhere}
+.card p{margin:0;font-size:13.5px}
+.acts{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;font-weight:500}
+.acts a{color:var(--accent)}
+.foot{color:var(--muted);font-size:12.5px;display:grid;gap:6px;max-width:90ch}
+.foot b{color:var(--fg)}
+.empty{padding:20px;border:1px dashed var(--line);border-radius:10px;color:var(--muted)}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--chip-bg);padding:1px 5px;border-radius:4px}
+@media (max-width:980px){
+  .main{grid-template-columns:minmax(0,1fr)}
+  .mapbox{position:relative;top:0}
+  #map{height:62vh;min-height:360px}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+
+<div class="wrap">
+  <div>
+    <h1>Soaring autour de Paris</h1>
+    <p class="sub">Les sites de vol de pente (dynamique) à moins de 1h40 de route de Paris, avec la prévision de la semaine pour savoir où l'on peut rester en l'air.</p>
+  </div>
+  <div class="stats" id="stats"></div>
+
+  <section class="panel" aria-labelledby="fh">
+    <div>
+      <h2 class="sec" id="fh">Où peut-on rester en l'air cette semaine ?</h2>
+      <div class="meta" id="fmeta"></div>
+    </div>
+    <div class="sliders" id="sliders">
+      <label for="vmin">Vent mini <b id="vminv"></b><input type="range" id="vmin" min="8" max="22" step="1"></label>
+      <label for="vmax">Vent maxi <b id="vmaxv"></b><input type="range" id="vmax" min="20" max="36" step="1"></label>
+      <label for="run">Créneau minimum <b id="runv"></b><input type="range" id="run" min="1" max="5" step="1"></label>
+      <label for="level">Vent pris en compte
+        <select id="level"><option value="10">À 10 m du sol</option><option value="80">À 80 m du sol</option></select></label>
+    </div>
+    <div class="slots" id="slots"></div>
+    <div class="heat" tabindex="-1"><table class="hm" id="hm"></table></div>
+    <div class="detail" id="detail"></div>
+  </section>
+
+  <div class="controls" id="controls" role="group" aria-label="Filtrer par type de site"></div>
+  <div class="main">
+    <div class="mapbox">
+      <div id="map" role="application" aria-label="Carte des sites de parapente autour de Paris"></div>
+      <div class="legend-note">
+        <span><i class="p1"></i>≤ 1h30</span><span><i class="p2"></i>1h30 à 1h40</span><span><i class="p3"></i>volable cette semaine</span>
+        <span>Temps de trajet depuis Notre-Dame, sans trafic.</span>
+      </div>
+    </div>
+    <div class="list" id="list"></div>
+  </div>
+  <div class="foot">
+    <div><b>Comment c'est calculé.</b> Une heure compte comme « volable » quand il fait jour, sans pluie ni risque d'orage, que le vent vient de l'orientation de la pente (à 40° près), qu'il souffle entre les deux seuils réglés plus haut et que les rafales restent raisonnables (moins de 36 km/h, moins de 12 km/h au-dessus du vent moyen). Les heures en hachuré ne ratent qu'un critère, de peu.</div>
+    <div><b>Limites.</b> La prévision vient d'un modèle de plusieurs kilomètres de maille : il ignore la forme exacte du coteau, donc le vent réel au décollage peut s'écarter de 5 km/h ou plus. Au-delà de J+2 la prévision perd vite en fiabilité. Seuils de départ réglés pour une aile EN-A d'environ 80 kg. Ne remplace pas la lecture d'une météo parapente ni l'observation sur place.</div>
+    <div><b>Sources.</b> Fiches du wiki collaboratif <a href="http://barbules.fr" target="_blank" rel="noopener" style="color:var(--accent)">Barbules</a> (peuvent être anciennes), trajets OSRM sur OpenStreetMap, prévision <a href="https://open-meteo.com" target="_blank" rel="noopener" style="color:var(--accent)">Open-Meteo</a>, altitudes Open-Meteo (pas de 90 m).</div>
+    <div><b>Mise à jour.</b> Cette page est un instantané. La version qui se rafraîchit toute seule quatre fois par jour est sur <a href="https://r69sy78sny-droid.github.io/soaring-paris/" target="_blank" rel="noopener" style="color:var(--accent)">r69sy78sny-droid.github.io/soaring-paris</a>. Pour la rafraîchir à la main : <code>node scripts/refresh.mjs &amp;&amp; python3 scripts/build_page.py</code>.</div>
+    <div>Fond de carte © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" style="color:var(--accent)">OpenStreetMap</a>.</div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>/*SOARING_JS*/</script>
+<script>
+const SITES=/*DATA*/;
+const FC=/*FORECAST*/;
+const TIERS={soaring:{label:'Bon soaring',order:0},tech:{label:'Soaring technique',order:1}};
+const LIMIT=90;
+const state={tiers:new Set(['soaring','tech']),far:true,sel:null,cell:null};
+const O=Object.assign({},Soaring.DEFAULTS);
+SITES.forEach(s=>{s.or=Soaring.parseOrientation(s.w)});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=m=>Math.floor(m/60)+'h'+String(m%60).padStart(2,'0');
+const gmaps=s=>'https://www.google.com/maps/dir/?api=1&origin=Paris&destination='+s.la+','+s.lo+'&travelmode=driving';
+const colorVar=t=>'var(--'+t+')';
+const med=a=>{const b=[...a].sort((x,y)=>x-y);return b[Math.floor(b.length/2)]};
+
+/* ---------- carte ---------- */
+const BOUNDS=[[48.22467,0.703125],[49.83798,4.21875]];
+const map=L.map('map',{zoomSnap:.25,minZoom:8,maxZoom:11,maxBounds:L.latLngBounds(BOUNDS).pad(.15)});
+L.imageOverlay('osm.jpg',BOUNDS,{interactive:false}).addTo(map);
+map.attributionControl.setPrefix(false);
+map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>');
+L.marker([48.8566,2.3522],{icon:L.divIcon({className:'pinwrap',html:'<span class="paris">Paris</span>',iconSize:[52,20],iconAnchor:[26,10]}),keyboard:false,zIndexOffset:2000}).addTo(map);
+const layer=L.layerGroup().addTo(map);
+const markers=new Map();
+
+/* ---------- prévision ---------- */
+const DATES=FC.sites[SITES[0].id].time.map(t=>t.slice(0,10)).filter((d,i,a)=>a.indexOf(d)===i);
+const todayStr=new Date().toLocaleDateString('sv-SE');
+const firstDay=Math.max(0,DATES.findIndex(d=>d>=todayStr)<0?DATES.length:DATES.findIndex(d=>d>=todayStr));
+const genDate=new Date(FC.generated);
+let AN=new Map(); // id -> jours analysés
+function analyse(){
+  AN=new Map();
+  SITES.forEach(s=>AN.set(s.id,Soaring.analyzeSite(s.or,FC.sites[s.id],O)));
+}
+const visible=s=>state.tiers.has(s.t)&&(state.far||s.m<=LIMIT);
+const live=(d,i)=>i>=firstDay;
+function weekOf(s){
+  const days=AN.get(s.id); let go=0,best=null;
+  days.forEach((d,i)=>{if(!live(d,i))return;go+=d.go;if(d.enough&&(!best||d.bestRun>best.hours))best={hours:d.bestRun,from:d.best.from,to:d.best.to,date:d.date,i};});
+  return {go,best};
+}
+function midday(d){
+  const h=d.hours.filter(x=>!x.night&&+x.time.slice(11,13)>=10&&+x.time.slice(11,13)<=16);
+  if(!h.length) return null;
+  const sp=h.map(x=>x.speed),di=h.map(x=>x.dir);
+  return {lo:Math.round(Math.min(...sp)),hi:Math.round(Math.max(...sp)),dir:Soaring.dirName(med(di)),rain:h.some(x=>x.reasons.includes('pluie'))};
+}
+function renderForecast(){
+  analyse();
+  const vis=SITES.filter(visible);
+  const age=(Date.now()-genDate)/36e5;
+  const gen=genDate.toLocaleString('fr-FR',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
+  document.getElementById('fmeta').innerHTML='Prévision Open-Meteo du '+esc(gen)+'.'+(age>20?' <span class="stale">Elle date de '+Math.round(age)+' h : relancez le rafraîchissement (voir en bas de page).</span>':'');
+  document.getElementById('vminv').textContent=O.minSpeed+' km/h';
+  document.getElementById('vmaxv').textContent=O.maxSpeed+' km/h';
+  document.getElementById('runv').textContent=O.minRun+(O.minRun>1?' h de suite':' h');
+
+  // créneaux
+  const an=vis.map(s=>({id:s.id,name:s.n,days:AN.get(s.id).map((d,i)=>live(d,i)?d:Object.assign({},d,{enough:false}))}));
+  const slots=Soaring.bestSlots(an,6);
+  let h='';
+  if(slots.length){
+    h+='<div><b>Meilleurs créneaux</b></div>'+slots.map(x=>'<div class="row"><b>'+esc(x.name)+'</b><span>'+esc(Soaring.dayLabel(x.date))+', '+x.from.replace(':00','h')+' à '+(String(+x.to.slice(0,2)+1))+'h</span><span>'+x.hours+' h de vol de pente</span><span class="tag '+Soaring.reliability(x.dayIndex).key+'">prévision '+Soaring.reliability(x.dayIndex).label+'</span></div>').join('');
+  }else{
+    // sinon : les jours les plus proches
+    const near=[];
+    vis.forEach(s=>AN.get(s.id).forEach((d,i)=>{if(live(d,i)&&(d.go||d.maybe))near.push({s,d,i,score:d.go*2+d.maybe})}));
+    near.sort((a,b)=>b.score-a.score);
+    h+='<div class="none"><b>Aucun créneau de '+O.minRun+' h de suite cette semaine avec ces seuils.</b> '
+      +(near.length?'Les jours les moins mauvais : '+near.slice(0,3).map(x=>esc(x.s.n)+' '+esc(Soaring.dayLabel(x.d.date))+' ('+(x.d.go?x.d.go+' h volable'+(x.d.go>1?'s':'')+(x.d.maybe?', ':''):'')+(x.d.maybe?x.d.maybe+' h limite':'')+')').join(' ; ')+'.':'Même en élargissant, aucune heure ne passe : le vent est trop faible ou ne vient pas de la bonne direction.')+'</div>';
+  }
+  document.getElementById('slots').innerHTML=h;
+
+  // carte thermique
+  const rows=vis.map(s=>({s,w:weekOf(s)})).sort((a,b)=>b.w.go-a.w.go||a.s.m-b.s.m);
+  let t='<thead><tr><th class="site">Site</th>';
+  DATES.forEach((d,i)=>{if(!live(null,i))return;const r=Soaring.reliability(i);t+='<th><span>'+esc(Soaring.dayLabel(d))+'</span><small>'+r.label+'</small></th>'});
+  t+='</tr></thead><tbody>';
+  if(!rows.length)t+='<tr><td class="empty" colspan="9">Aucun site avec ces filtres.</td></tr>';
+  rows.forEach(({s})=>{
+    t+='<tr><th class="site" scope="row">'+esc(s.n)+'<small>'+fmt(s.m)+' · pente face à '+esc(s.or.map(Soaring.dirName).join(' ').trim())+'</small></th>';
+    AN.get(s.id).forEach((d,i)=>{
+      if(!live(d,i))return;
+      const mdl=midday(d);
+      const cls=d.go?'go':d.maybe?'maybe':'no';
+      const sel=state.cell&&state.cell.id===s.id&&state.cell.i===i?' sel':'';
+      const top=d.go?d.go+' h':d.maybe?'limite':'·';
+      const sub=mdl?mdl.lo+'–'+mdl.hi+' km/h '+mdl.dir:'';
+      t+='<td class="cell '+cls+sel+'" tabindex="0" data-id="'+esc(s.id)+'" data-i="'+i+'" role="button" aria-label="'+esc(s.n+' '+Soaring.dayLabel(d.date)+' : '+(d.go?d.go+' heures volables':d.maybe?'heures limites':'pas volable'))+'"><div class="c"><b>'+top+'</b><span>'+esc(sub)+'</span></div></td>';
+    });
+    t+='</tr>';
+  });
+  t+='</tbody>';
+  document.getElementById('hm').innerHTML=t;
+  renderDetail();
+
+  // stats
+  const ok=vis.filter(s=>weekOf(s).go>0);
+  const best=slots[0];
+  const near=SITES.filter(s=>s.m<=LIMIT).length;
+  document.getElementById('stats').innerHTML=
+    '<div class="stat"><b>'+SITES.length+'</b><span>sites de vol de pente documentés, dont '+near+' à moins de 1h30</span></div>'
+   +'<div class="stat"><b>'+ok.length+' / '+vis.length+'</b><span>sites avec au moins une heure volable dans les 7 jours</span></div>'
+   +'<div class="stat"><b>'+(best?esc(best.name.split(' (')[0])+', '+esc(Soaring.dayLabel(best.date)):'Aucun créneau')+'</b><span>'+(best?'meilleur créneau : '+best.hours+' h de suite':'avec les seuils actuels')+'</span></div>';
+}
+const arrow=deg=>'<svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate('+(Math.round(deg)+180)+'deg)"><path d="M12 4v16M6 10l6-6 6 6"/></svg>';
+function renderDetail(){
+  const el=document.getElementById('detail');
+  if(!state.cell){el.innerHTML='<div class="hint">Cliquez sur une case pour voir le vent heure par heure.</div>';return}
+  const s=SITES.find(x=>x.id===state.cell.id); const d=AN.get(s.id)[state.cell.i];
+  if(!s||!d){el.innerHTML='';return}
+  const hrs=d.hours.filter(x=>+x.time.slice(11,13)>=8&&+x.time.slice(11,13)<=19);
+  const noon=d.hours.find(x=>x.time.slice(11,13)==='13');
+  el.innerHTML='<h3>'+esc(s.n)+' · '+esc(Soaring.dayLabel(d.date))+'</h3>'
+   +'<div class="hint">Pente face à '+esc(s.or.map(Soaring.dirName).join(', '))+' (le vent doit en venir). Flèche = sens où va le vent.'+(noon&&noon.reasons.length&&noon.cls!=='go'?' À 13 h : '+esc(noon.reasons.join(', '))+'.':'')+'</div>'
+   +'<div class="hours">'+hrs.map(x=>'<div class="hr '+x.cls+(x.night?' night':'')+'" title="'+esc(x.reasons.join(', ')||'volable')+'"><span>'+x.time.slice(11,13)+' h</span>'+arrow(x.dir)+'<b>'+Math.round(x.speed)+'</b><span>'+Soaring.dirName(x.dir)+' · raf. '+Math.round(x.gust)+'</span></div>').join('')+'</div>';
+}
+
+/* ---------- carte : marqueurs ---------- */
+function popup(s){
+  const w=weekOf(s);
+  return '<div style="min-width:190px"><b style="font:600 15px var(--font-head)">'+esc(s.n)+'</b><br>'
+   +'<span style="color:var(--muted)">'+esc(TIERS[s.t].label)+' · '+fmt(s.m)+' · '+s.km+' km</span><br>'
+   +'<div style="margin-top:6px">Vent : '+esc(s.w)+'<br>Dénivelé : '+esc(s.d)+'<br>Semaine : '+(w.best?w.go+' h volables, mieux '+esc(Soaring.dayLabel(w.best.date)):(w.go?w.go+' h volables (isolées)':'rien de volable'))+'</div>'
+   +'<div style="margin-top:8px"><a href="'+gmaps(s)+'" target="_blank" rel="noopener" style="color:var(--accent)">Itinéraire</a></div></div>';
+}
+function buildMap(list){
+  layer.clearLayers();markers.clear();
+  list.forEach(s=>{
+    const fly=weekOf(s).go>0;
+    const html='<span class="pin t-'+s.t+(s.m>LIMIT?' far':'')+(fly?' fly':'')+'" style="--c:'+colorVar(s.t)+'">'+fmt(s.m)+'</span>';
+    const mk=L.marker([s.la,s.lo],{icon:L.divIcon({className:'pinwrap',html,iconSize:[56,26],iconAnchor:[28,13]}),
+      zIndexOffset:(fly?500:0)+(5-TIERS[s.t].order)*100,title:s.n,keyboard:true,riseOnHover:true});
+    mk.bindTooltip(esc(s.n),{direction:'top',offset:[0,-12]});
+    mk.bindPopup(popup(s),{autoPanPadding:[30,30]});
+    mk.on('click',()=>select(SITES.indexOf(s),false));
+    mk.addTo(layer);markers.set(s,mk);
+  });
+}
+function card(s){
+  const i=SITES.indexOf(s), w=weekOf(s);
+  const wk=w.best?'<div class="week ok"><b>Cette semaine :</b> '+w.go+' h volables, meilleur créneau '+esc(Soaring.dayLabel(w.best.date))+' de '+w.best.from.replace(':00','h')+' à '+(+w.best.to.slice(0,2)+1)+'h ('+w.best.hours+' h de suite).</div>'
+    :'<div class="week"><b>Cette semaine :</b> '+(w.go?w.go+' h volables mais isolées.':'rien de volable avec les seuils actuels.')+'</div>';
+  return '<article class="card'+(state.sel===i?' on':'')+'" id="card-'+i+'" data-i="'+i+'" tabindex="0" style="--c:'+colorVar(s.t)+'">'
+   +'<header><div><h3>'+esc(s.n)+'</h3><div class="where">'+esc(s.c)+'</div></div>'
+   +'<div class="time">'+fmt(s.m)+'<small>'+s.km+' km</small></div></header>'
+   +'<span class="badge">'+esc(TIERS[s.t].label)+'</span>'+wk
+   +'<dl><dt>Vent porteur</dt><dd>'+esc(s.w)+'</dd><dt>Dénivelé</dt><dd>'+esc(s.d)+'</dd><dt>Niveau</dt><dd>'+esc(s.lv)+'</dd><dt>Statut</dt><dd>'+esc(s.st)+'</dd></dl>'
+   +'<p>'+esc(s.nt)+'</p>'
+   +'<div class="acts"><a href="'+gmaps(s)+'" target="_blank" rel="noopener">Itinéraire</a><a href="'+esc(s.u)+'" target="_blank" rel="noopener">Fiche Barbules</a></div></article>';
+}
+const sorter=(a,b)=>weekOf(b).go-weekOf(a).go||TIERS[a.t].order-TIERS[b.t].order||a.m-b.m;
+function render(){
+  renderForecast();
+  const vis=SITES.filter(visible);
+  buildMap(vis);
+  const near=vis.filter(s=>s.m<=LIMIT).sort(sorter), far=vis.filter(s=>s.m>LIMIT).sort(sorter);
+  let h='<h2>En moins de 1h30<small>'+near.length+' site'+(near.length>1?'s':'')+'</small></h2>'+(near.length?near.map(card).join(''):'<div class="empty">Aucun site avec ces filtres.</div>');
+  if(state.far)h+='<h2>Un peu au-delà, 1h30 à 1h40<small>'+far.length+' site'+(far.length>1?'s':'')+'</small></h2>'+(far.length?far.map(card).join(''):'<div class="empty">Aucun site avec ces filtres.</div>');
+  document.getElementById('list').innerHTML=h;
+  if(state.sel!==null){const mk=markers.get(SITES[state.sel]);if(mk&&mk.getElement()&&mk.getElement().firstChild)mk.getElement().firstChild.classList.add('sel')}
+}
+function select(i,fly){
+  state.sel=i;
+  document.querySelectorAll('.card.on').forEach(e=>e.classList.remove('on'));
+  document.querySelectorAll('.pin.sel').forEach(e=>e.classList.remove('sel'));
+  const c=document.getElementById('card-'+i);if(c){c.classList.add('on');if(!fly)c.scrollIntoView({block:'nearest',behavior:'smooth'})}
+  const mk=markers.get(SITES[i]);
+  if(mk){const el=mk.getElement();if(el&&el.firstChild)el.firstChild.classList.add('sel');
+    if(fly){map.flyTo(mk.getLatLng(),Math.max(map.getZoom(),9.5),{duration:.6});mk.openPopup()}}
+}
+
+/* ---------- interactions ---------- */
+document.getElementById('list').addEventListener('click',e=>{if(e.target.closest('a'))return;const c=e.target.closest('.card');if(c)select(+c.dataset.i,true)});
+document.getElementById('list').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('card')){e.preventDefault();select(+e.target.dataset.i,true)}});
+function pickCell(td){if(!td)return;state.cell={id:td.dataset.id,i:+td.dataset.i};renderForecast()}
+document.getElementById('hm').addEventListener('click',e=>pickCell(e.target.closest('td.cell')));
+document.getElementById('hm').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pickCell(e.target.closest('td.cell'))}});
+const bind=(id,key,num)=>{const el=document.getElementById(id);el.value=O[key];el.addEventListener('input',()=>{O[key]=num?+el.value:el.value;if(O.minSpeed>O.maxSpeed-4){if(key==='minSpeed'){O.maxSpeed=O.minSpeed+4;document.getElementById('vmax').value=O.maxSpeed}else{O.minSpeed=O.maxSpeed-4;document.getElementById('vmin').value=O.minSpeed}}render()})};
+bind('vmin','minSpeed',true);bind('vmax','maxSpeed',true);bind('run','minRun',true);bind('level','level',false);
+
+function controls(){
+  const el=document.getElementById('controls');
+  let h='';
+  Object.keys(TIERS).forEach(t=>{const n=SITES.filter(s=>s.t===t).length;
+    h+='<button type="button" class="chip" data-t="'+t+'" aria-pressed="'+state.tiers.has(t)+'" style="--c:'+colorVar(t)+'"><i></i>'+TIERS[t].label+' <small>'+n+'</small></button>';});
+  h+='<label class="chip" for="far" style="margin-left:auto"><input type="checkbox" id="far"'+(state.far?' checked':'')+'> Montrer 1h30 à 1h40</label>';
+  el.innerHTML=h;
+  el.addEventListener('click',e=>{const b=e.target.closest('button.chip');if(!b)return;const t=b.dataset.t;state.tiers.has(t)?state.tiers.delete(t):state.tiers.add(t);b.setAttribute('aria-pressed',state.tiers.has(t));render()});
+  el.addEventListener('change',e=>{if(e.target.id==='far'){state.far=e.target.checked;render()}});
+}
+controls();render();
+const cover=()=>{map.setMinZoom(map.getBoundsZoom(L.latLngBounds(BOUNDS),true))};
+map.on('resize',cover);cover();
+map.fitBounds([[48.75,1.15],[49.55,3.85]],{padding:[10,10]});
+</script>
