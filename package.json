@@ -4,7 +4,7 @@
   "private": true,
   "description": "Sites de vol de pente à moins de 1h40 de Paris, avec prévision 7 jours",
   "scripts": {
-    "test": "node --test tests/",
+    "test": "node --test tests/soaring.test.mjs",
     "refresh": "node scripts/refresh.mjs",
     "build": "python3 scripts/build_page.py"
   }
